@@ -1,0 +1,7 @@
+# personal data / local state
+todos.json
+todos.json.*
+config.json
+config.json.tmp
+*.log
+__pycache__/
