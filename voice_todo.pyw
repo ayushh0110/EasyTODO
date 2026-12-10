@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+import winreg
 from ctypes import wintypes
 from datetime import datetime
 
@@ -84,6 +85,43 @@ def save_config(cfg):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     os.replace(tmp, CONFIG_FILE)
+
+
+# ---------- start with Windows ----------
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "EasyTODO"
+OLD_STARTUP_LNK = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows",
+                               "Start Menu", "Programs", "Startup", "Voice Todo.lnk")
+
+
+def launch_command():
+    exe = sys.executable
+    windowless = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    if os.path.exists(windowless):
+        exe = windowless
+    return f'"{exe}" "{os.path.abspath(__file__)}" --startup'
+
+
+def autostart_value():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, RUN_NAME)[0]
+    except FileNotFoundError:
+        return None
+
+
+def set_autostart(on):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, launch_command())
+        else:
+            try:
+                winreg.DeleteValue(k, RUN_NAME)
+            except FileNotFoundError:
+                pass
+    if os.path.exists(OLD_STARTUP_LNK):  # shortcut from the old add_to_startup.ps1
+        os.remove(OLD_STARTUP_LNK)
+    log.info("start with Windows: %s", "on" if on else "off")
 
 
 def pretty_hotkey(hk):
@@ -601,6 +639,11 @@ class App:
         self._build_overlay()
         self._build_tray()
 
+        try:
+            if autostart_value() not in (None, launch_command()):
+                set_autostart(True)
+        except Exception:
+            log.exception("could not refresh autostart entry")
         self.hotkeys = None
         self.capturing = None   # config key whose hotkey is being re-recorded in settings
         self._start_hotkeys()
@@ -743,6 +786,12 @@ class App:
             f.bind("<Button-1>", lambda e, k=key: self._start_capture(k))
             f.bind("<KeyPress>", lambda e, k=key: self._on_capture_key(e, k))
             self.hk_fields[key] = f
+        self.autostart_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(v, text="Start with Windows", variable=self.autostart_var,
+                       command=self._toggle_autostart, bg=BG, fg=FG, selectcolor=BG_ROW,
+                       activebackground=BG, activeforeground=FG, font=self.f_normal, bd=0,
+                       highlightthickness=0, cursor="hand2", anchor="w").pack(
+            fill="x", padx=8, pady=(0, 6))
         self.hk_status = tk.Label(v, text="", font=self.f_small, bg=BG, fg=FG_DIM,
                                   anchor="w", justify="left", wraplength=self.PW - 30)
         self.hk_status.pack(fill="x", padx=10)
@@ -765,11 +814,23 @@ class App:
             self.main_view.pack_forget()
             self.settings_view.pack(fill="both", expand=True)
             self._show_hotkeys()
+            self.autostart_var.set(autostart_value() is not None)
             self.hk_status.config(text="", fg=FG_DIM)
         else:
             self.settings_view.pack_forget()
             self.main_view.pack(fill="both", expand=True)
         self.gear_btn.config(fg=ACCENT if self.settings_open else FG_DIM)
+
+    def _toggle_autostart(self):
+        on = self.autostart_var.get()
+        try:
+            set_autostart(on)
+            self.hk_status.config(text="Will start when you log in  ✓" if on else
+                                  "Won't start automatically.", fg=GREEN if on else FG_DIM)
+        except Exception as e:
+            log.exception("autostart change failed")
+            self.autostart_var.set(not on)
+            self.hk_status.config(text=f"Couldn't change startup setting: {e}", fg=RED)
 
     def _show_hotkeys(self):
         for key, f in self.hk_fields.items():
@@ -1251,6 +1312,8 @@ def main():
     except Exception:
         pass
     if not single_instance():
+        if "--startup" in sys.argv:
+            return
         ctypes.windll.user32.MessageBoxW(None, "Voice Todo is already running (check the tray).",
                                          "Voice Todo", 0x40)
         return

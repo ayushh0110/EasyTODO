@@ -21,7 +21,7 @@ once it says Listening (an idle mic can take ~1s to wake up).
 - double-click a todo to edit (Enter saves, Esc cancels), ✕ deletes
 - type in the box at the top + Enter to add one by hand
 - **●** records with the mouse: click to start, it turns into **■**, click again to save
-- **⚙** hotkey settings
+- **⚙** settings: change hotkeys, turn *Start with Windows* on/off
 - **⇅ Newest first / Oldest first** flips the list order
 - *Show done* / *Clear done*
 - Esc, ✕, or clicking anywhere else tucks the panel away
@@ -37,7 +37,9 @@ Tray icon (blue ✓, red while recording): click to show todos, right-click to q
 pip install -r requirements.txt
 start.bat
 ```
-(or `pythonw voice_todo.pyw`). Launch on login: `powershell -File add_to_startup.ps1`.
+(or `pythonw voice_todo.pyw`). To launch it when you log in, tick **Start with Windows**
+in ⚙ settings (adds an `EasyTODO` entry under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; untick to remove it).
 
 The Whisper model runs in a background worker process so hotkeys and UI stay responsive.
 It takes ~20s to warm up after launch; anything recorded before then is queued, not lost.
